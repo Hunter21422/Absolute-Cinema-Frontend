@@ -120,8 +120,10 @@ const progressPercent = computed(() =>
   duration.value ? Math.min(100, (currentTime.value / duration.value) * 100) : 0
 );
 
-const getApiBase = () =>
-  (props.apiBaseUrl || import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const getApiBase = () => {
+  const raw = (props.apiBaseUrl || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  return raw.replace(/\/api\/v1$/i, '');
+};
 
 const isDirectFileUrl = (url) => /\.(m3u8|mp4|webm|mov)(\?|$)/i.test(url);
 
