@@ -1,0 +1,294 @@
+<template>
+  <div
+    ref="containerRef"
+    class="custom-player"
+    @mousemove="showControlsTemporarily"
+    @touchstart="showControlsTemporarily"
+  >
+    <div v-if="isResolving" class="center-spinner">
+      <div class="spinner"></div>
+    </div>
+
+    <!-- КАСТОМНЫЙ ПЛЕЕР (без рекламы для прямых потоков и VK/OK) -->
+    <template v-else-if="streamType === 'direct' && resolvedUrl">
+      <video
+        ref="videoRef"
+        :poster="poster"
+        playsinline
+        preload="metadata"
+        class="video-surface"
+        @click="togglePlay"
+        @loadedmetadata="onLoadedMetadata"
+        @timeupdate="onTimeUpdate"
+        @play="isPlaying = true"
+        @pause="isPlaying = false; controlsVisible = true"
+        @ended="isPlaying = false; controlsVisible = true"
+        @waiting="isBuffering = true"
+        @playing="isBuffering = false"
+      ></video>
+
+      <div v-if="isBuffering" class="center-spinner">
+        <div class="spinner"></div>
+      </div>
+
+      <button
+        v-if="!isPlaying && !isBuffering"
+        class="center-play-btn"
+        @click="togglePlay"
+        aria-label="Воспроизвести"
+      >
+        ▶
+      </button>
+
+      <div class="controls-overlay" :class="{ visible: controlsVisible || !isPlaying }">
+        <div class="progress-bar-wrap" @click="seekByClick">
+          <div class="progress-bg">
+            <div class="progress-buffered" :style="{ width: bufferedPercent + '%' }"></div>
+            <div class="progress-filled" :style="{ width: progressPercent + '%' }">
+              <span class="progress-thumb"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <div class="controls-left">
+            <button class="ctrl-btn" @click="togglePlay">{{ isPlaying ? '❚❚' : '▶' }}</button>
+            <button class="ctrl-btn" @click="skip(-10)">↺ 10</button>
+            <button class="ctrl-btn" @click="skip(10)">10 ↻</button>
+            <span class="time-display">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</span>
+          </div>
+
+          <div class="controls-right">
+            <button class="ctrl-btn" @click="cycleSpeed">{{ playbackRate }}x</button>
+            <button class="ctrl-btn" @click="toggleMute">{{ isMuted ? '🔇' : '🔊' }}</button>
+            <button class="ctrl-btn" @click="toggleFullscreen">⛶</button>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- РЕЗЕРВНЫЙ IFRAME (для старых ссылок delivembd.ws / kodik) -->
+    <iframe
+      v-else-if="resolvedUrl"
+      :src="resolvedUrl"
+      frameborder="0"
+      allowfullscreen
+      allow="autoplay; fullscreen; encrypted-media"
+      class="video-surface"
+    ></iframe>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import Hls from 'hls.js';
+
+const props = defineProps({
+  src: { type: String, required: true },
+  poster: { type: String, default: '' },
+  apiBaseUrl: { type: String, default: '' },
+});
+
+const containerRef = ref(null);
+const videoRef = ref(null);
+
+const isResolving = ref(true);
+const resolvedUrl = ref('');
+const streamType = ref('iframe');
+
+const isPlaying = ref(false);
+const isBuffering = ref(false);
+const isMuted = ref(false);
+const currentTime = ref(0);
+const duration = ref(0);
+const bufferedPercent = ref(0);
+const playbackRate = ref(1);
+const controlsVisible = ref(true);
+
+let hls = null;
+let hideTimer = null;
+
+const progressPercent = computed(() =>
+  duration.value ? Math.min(100, (currentTime.value / duration.value) * 100) : 0
+);
+
+const getApiBase = () =>
+  (props.apiBaseUrl || import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+const resolveAndInit = async () => {
+  if (!props.src) return;
+  isResolving.value = true;
+  if (hls) {
+    hls.destroy();
+    hls = null;
+  }
+
+  const base = getApiBase();
+  try {
+    const res = await fetch(
+      `${base}/api/v1/movies/stream?url=${encodeURIComponent(props.src)}`
+    );
+    const data = await res.json();
+    resolvedUrl.value = data.stream_url || props.src;
+    streamType.value = data.type || 'iframe';
+  } catch {
+    resolvedUrl.value = props.src;
+    streamType.value = /\.(m3u8|mp4|webm)(\?|$)/i.test(props.src) ? 'direct' : 'iframe';
+  } finally {
+    isResolving.value = false;
+  }
+
+  if (streamType.value === 'direct') {
+    await nextTick();
+    attachVideoSource();
+  }
+};
+
+const attachVideoSource = () => {
+  const video = videoRef.value;
+  if (!video || !resolvedUrl.value) return;
+
+  if (resolvedUrl.value.includes('.m3u8')) {
+    if (Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true });
+      hls.loadSource(resolvedUrl.value);
+      hls.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = resolvedUrl.value;
+    }
+  } else {
+    video.src = resolvedUrl.value;
+  }
+};
+
+onMounted(() => {
+  resolveAndInit();
+  showControlsTemporarily();
+});
+
+watch(() => props.src, () => {
+  currentTime.value = 0;
+  isPlaying.value = false;
+  resolveAndInit();
+});
+
+const onLoadedMetadata = () => {
+  if (videoRef.value) duration.value = videoRef.value.duration || 0;
+};
+
+const triggerHaptic = () => window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light');
+
+const togglePlay = () => {
+  if (!videoRef.value) return;
+  triggerHaptic();
+  videoRef.value.paused ? videoRef.value.play() : videoRef.value.pause();
+  showControlsTemporarily();
+};
+
+const skip = (sec) => {
+  if (!videoRef.value) return;
+  triggerHaptic();
+  videoRef.value.currentTime = Math.max(0, Math.min(duration.value, videoRef.value.currentTime + sec));
+  showControlsTemporarily();
+};
+
+const seekByClick = (e) => {
+  if (!videoRef.value || !duration.value) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  videoRef.value.currentTime = ratio * duration.value;
+  currentTime.value = videoRef.value.currentTime;
+};
+
+const cycleSpeed = () => {
+  if (!videoRef.value) return;
+  triggerHaptic();
+  const rates = [1, 1.25, 1.5, 2];
+  playbackRate.value = rates[(rates.indexOf(playbackRate.value) + 1) % rates.length];
+  videoRef.value.playbackRate = playbackRate.value;
+};
+
+const toggleMute = () => {
+  if (!videoRef.value) return;
+  videoRef.value.muted = !videoRef.value.muted;
+  isMuted.value = videoRef.value.muted;
+};
+
+const toggleFullscreen = () => {
+  const el = containerRef.value;
+  if (!el) return;
+  if (!document.fullscreenElement) {
+    el.requestFullscreen?.().catch(() => videoRef.value?.webkitEnterFullscreen?.());
+  } else {
+    document.exitFullscreen?.();
+  }
+};
+
+const showControlsTemporarily = () => {
+  controlsVisible.value = true;
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => {
+    if (isPlaying.value) controlsVisible.value = false;
+  }, 3000);
+};
+
+const onTimeUpdate = () => {
+  if (!videoRef.value) return;
+  currentTime.value = videoRef.value.currentTime;
+  if (videoRef.value.buffered.length > 0 && duration.value > 0) {
+    const end = videoRef.value.buffered.end(videoRef.value.buffered.length - 1);
+    bufferedPercent.value = Math.min(100, (end / duration.value) * 100);
+  }
+};
+
+const formatTime = (sec) => {
+  if (!sec || isNaN(sec)) return '00:00';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.floor(sec % 60);
+  const pad = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+};
+
+onBeforeUnmount(() => {
+  clearTimeout(hideTimer);
+  if (hls) hls.destroy();
+});
+</script>
+
+<style scoped>
+.custom-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #070709;
+  border-radius: 14px;
+  overflow: hidden;
+  user-select: none;
+}
+.video-surface { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
+.center-play-btn {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 60px; height: 60px; border-radius: 50%; border: none;
+  background: rgba(229, 9, 20, 0.92); color: #fff; font-size: 22px; padding-left: 4px;
+  cursor: pointer; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.center-spinner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.spinner { width: 38px; height: 38px; border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: #e50914; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.controls-overlay {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 12px 10px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.88));
+  opacity: 0; transition: opacity 0.22s ease; pointer-events: none;
+}
+.controls-overlay.visible { opacity: 1; pointer-events: auto; }
+.progress-bar-wrap { padding: 8px 0; cursor: pointer; }
+.progress-bg { position: relative; height: 4px; background: rgba(255, 255, 255, 0.22); border-radius: 4px; }
+.progress-buffered { position: absolute; top: 0; left: 0; height: 100%; background: rgba(255, 255, 255, 0.35); border-radius: 4px; }
+.progress-filled { position: relative; height: 100%; background: #e50914; border-radius: 4px; }
+.progress-thumb { position: absolute; right: -6px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+.controls-row { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.controls-left, .controls-right { display: flex; align-items: center; gap: 8px; }
+.ctrl-btn { background: rgba(255, 255, 255, 0.1); border: none; color: #fff; border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.time-display { color: rgba(255, 255, 255, 0.85); font-size: 11px; font-variant-numeric: tabular-nums; }
+</style>
