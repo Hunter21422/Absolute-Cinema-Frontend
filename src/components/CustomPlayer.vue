@@ -9,6 +9,11 @@
       <div class="spinner"></div>
     </div>
 
+    <div v-else-if="hasError" class="error-box">
+      <span>Не удалось загрузить видеопоток</span>
+      <button type="button" class="ctrl-btn" @click="resolveAndInit">Повторить</button>
+    </div>
+
     <!-- КАСТОМНЫЙ ПЛЕЕР (без рекламы для прямых потоков и VK/OK) -->
     <template v-else-if="streamType === 'direct' && resolvedUrl">
       <video
@@ -25,6 +30,7 @@
         @ended="isPlaying = false; controlsVisible = true"
         @waiting="isBuffering = true"
         @playing="isBuffering = false"
+        @error="onMediaError"
       ></video>
 
       <div v-if="isBuffering" class="center-spinner">
@@ -33,6 +39,7 @@
 
       <button
         v-if="!isPlaying && !isBuffering"
+        type="button"
         class="center-play-btn"
         @click="togglePlay"
         aria-label="Воспроизвести"
@@ -52,16 +59,16 @@
 
         <div class="controls-row">
           <div class="controls-left">
-            <button class="ctrl-btn" @click="togglePlay">{{ isPlaying ? '❚❚' : '▶' }}</button>
-            <button class="ctrl-btn" @click="skip(-10)">↺ 10</button>
-            <button class="ctrl-btn" @click="skip(10)">10 ↻</button>
+            <button type="button" class="ctrl-btn" @click="togglePlay">{{ isPlaying ? '❚❚' : '▶' }}</button>
+            <button type="button" class="ctrl-btn" @click="skip(-10)">↺ 10</button>
+            <button type="button" class="ctrl-btn" @click="skip(10)">10 ↻</button>
             <span class="time-display">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</span>
           </div>
 
           <div class="controls-right">
-            <button class="ctrl-btn" @click="cycleSpeed">{{ playbackRate }}x</button>
-            <button class="ctrl-btn" @click="toggleMute">{{ isMuted ? '🔇' : '🔊' }}</button>
-            <button class="ctrl-btn" @click="toggleFullscreen">⛶</button>
+            <button type="button" class="ctrl-btn" @click="cycleSpeed">{{ playbackRate }}x</button>
+            <button type="button" class="ctrl-btn" @click="toggleMute">{{ isMuted ? '🔇' : '🔊' }}</button>
+            <button type="button" class="ctrl-btn" @click="toggleFullscreen">⛶</button>
           </div>
         </div>
       </div>
@@ -93,6 +100,7 @@ const containerRef = ref(null);
 const videoRef = ref(null);
 
 const isResolving = ref(true);
+const hasError = ref(false);
 const resolvedUrl = ref('');
 const streamType = ref('iframe');
 
@@ -115,25 +123,51 @@ const progressPercent = computed(() =>
 const getApiBase = () =>
   (props.apiBaseUrl || import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
-const resolveAndInit = async () => {
-  if (!props.src) return;
-  isResolving.value = true;
+const isDirectFileUrl = (url) => /\.(m3u8|mp4|webm|mov)(\?|$)/i.test(url);
+
+const destroyHls = () => {
   if (hls) {
     hls.destroy();
     hls = null;
+  }
+};
+
+const onMediaError = () => {
+  isBuffering.value = false;
+  hasError.value = true;
+};
+
+const resolveAndInit = async () => {
+  const cleanSrc = (props.src || '').trim();
+  if (!cleanSrc) {
+    isResolving.value = false;
+    return;
+  }
+
+  isResolving.value = true;
+  hasError.value = false;
+  destroyHls();
+
+  const lower = cleanSrc.toLowerCase();
+  if (lower.includes('delivembd') || lower.includes('kodik')) {
+    resolvedUrl.value = cleanSrc;
+    streamType.value = 'iframe';
+    isResolving.value = false;
+    return;
   }
 
   const base = getApiBase();
   try {
     const res = await fetch(
-      `${base}/api/v1/movies/stream?url=${encodeURIComponent(props.src)}`
+      `${base}/api/v1/movies/stream?url=${encodeURIComponent(cleanSrc)}`
     );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    resolvedUrl.value = data.stream_url || props.src;
-    streamType.value = data.type || 'iframe';
+    resolvedUrl.value = data.stream_url || cleanSrc;
+    streamType.value = data.type === 'direct' ? 'direct' : 'iframe';
   } catch {
-    resolvedUrl.value = props.src;
-    streamType.value = /\.(m3u8|mp4|webm)(\?|$)/i.test(props.src) ? 'direct' : 'iframe';
+    resolvedUrl.value = cleanSrc;
+    streamType.value = isDirectFileUrl(cleanSrc) ? 'direct' : 'iframe';
   } finally {
     isResolving.value = false;
   }
@@ -148,16 +182,24 @@ const attachVideoSource = () => {
   const video = videoRef.value;
   if (!video || !resolvedUrl.value) return;
 
-  if (resolvedUrl.value.includes('.m3u8')) {
+  const isHlsStream = /\.m3u8(\?|$)/i.test(resolvedUrl.value);
+  if (isHlsStream) {
     if (Hls.isSupported()) {
       hls = new Hls({ enableWorker: true });
       hls.loadSource(resolvedUrl.value);
       hls.attachMedia(video);
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) onMediaError();
+      });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = resolvedUrl.value;
+      video.load();
+    } else {
+      onMediaError();
     }
   } else {
     video.src = resolvedUrl.value;
+    video.load();
   }
 };
 
@@ -166,11 +208,16 @@ onMounted(() => {
   showControlsTemporarily();
 });
 
-watch(() => props.src, () => {
-  currentTime.value = 0;
-  isPlaying.value = false;
-  resolveAndInit();
-});
+watch(
+  () => props.src,
+  () => {
+    currentTime.value = 0;
+    duration.value = 0;
+    bufferedPercent.value = 0;
+    isPlaying.value = false;
+    resolveAndInit();
+  }
+);
 
 const onLoadedMetadata = () => {
   if (videoRef.value) duration.value = videoRef.value.duration || 0;
@@ -181,14 +228,19 @@ const triggerHaptic = () => window.Telegram?.WebApp?.HapticFeedback?.impactOccur
 const togglePlay = () => {
   if (!videoRef.value) return;
   triggerHaptic();
-  videoRef.value.paused ? videoRef.value.play() : videoRef.value.pause();
+  if (videoRef.value.paused) {
+    videoRef.value.play().catch(onMediaError);
+  } else {
+    videoRef.value.pause();
+  }
   showControlsTemporarily();
 };
 
 const skip = (sec) => {
   if (!videoRef.value) return;
   triggerHaptic();
-  videoRef.value.currentTime = Math.max(0, Math.min(duration.value, videoRef.value.currentTime + sec));
+  const maxTime = duration.value || videoRef.value.duration || 0;
+  videoRef.value.currentTime = Math.max(0, Math.min(maxTime, videoRef.value.currentTime + sec));
   showControlsTemporarily();
 };
 
@@ -252,7 +304,7 @@ const formatTime = (sec) => {
 
 onBeforeUnmount(() => {
   clearTimeout(hideTimer);
-  if (hls) hls.destroy();
+  destroyHls();
 });
 </script>
 
@@ -267,6 +319,19 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 .video-surface { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; }
+.error-box {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #d4d4d8;
+  font-size: 13px;
+  padding: 16px;
+  text-align: center;
+}
 .center-play-btn {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   width: 60px; height: 60px; border-radius: 50%; border: none;
