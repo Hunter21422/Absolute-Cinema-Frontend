@@ -1,3 +1,4 @@
+```vue
 <template>
   <div
     ref="playerWrapper"
@@ -442,6 +443,7 @@ async function setupVideo() {
       hls.loadSource(resolvedUrl.value)
       hls.attachMedia(video)
       hls.on(Hls.Events.ERROR, (_, data) => {
+        console.error('HLS ERROR:', data.type, data.details, data)
         if (data.fatal) onError()
       })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
