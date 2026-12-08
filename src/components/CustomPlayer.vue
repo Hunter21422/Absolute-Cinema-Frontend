@@ -1,4 +1,4 @@
-```vue
+﻿```vue
 <template>
   <div
     ref="playerWrapper"
@@ -10,7 +10,7 @@
     @mousemove="showControlsTemporarily"
     @touchstart="showControlsTemporarily"
   >
-    <!-- Верхняя плавающая панель (название + кнопки Telegram WebApp) -->
+    <!-- Р’РµСЂС…РЅСЏСЏ РїР»Р°РІР°СЋС‰Р°СЏ РїР°РЅРµР»СЊ (РЅР°Р·РІР°РЅРёРµ + РєРЅРѕРїРєРё Telegram WebApp) -->
     <div
       :class="[
         'absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 transition-opacity duration-200',
@@ -18,17 +18,17 @@
       ]"
     >
       <div class="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-white text-xs font-medium truncate max-w-[65%]" v-if="title">
-        {{ title }}<span v-if="isSeries" class="text-zinc-400"> · С{{ season }} Э{{ episode }}</span>
+        {{ title }}<span v-if="isSeries" class="text-zinc-400"> В· РЎ{{ season }} Р­{{ episode }}</span>
       </div>
       <div v-else></div>
 
       <div class="flex items-center gap-2">
-        <!-- Псевдо-фуллскрин для Telegram WebApp -->
+        <!-- РџСЃРµРІРґРѕ-С„СѓР»Р»СЃРєСЂРёРЅ РґР»СЏ Telegram WebApp -->
         <button
           type="button"
           @click.stop="togglePseudoFullscreen"
           class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg"
-          :title="isPseudoFullscreen ? 'Свернуть' : 'Развернуть на весь экран'"
+          :title="isPseudoFullscreen ? 'РЎРІРµСЂРЅСѓС‚СЊ' : 'Р Р°Р·РІРµСЂРЅСѓС‚СЊ РЅР° РІРµСЃСЊ СЌРєСЂР°РЅ'"
         >
           <svg v-if="!isPseudoFullscreen" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
@@ -38,12 +38,12 @@
           </svg>
         </button>
 
-        <!-- Открыть во внешнем браузере -->
+        <!-- РћС‚РєСЂС‹С‚СЊ РІРѕ РІРЅРµС€РЅРµРј Р±СЂР°СѓР·РµСЂРµ -->
         <button
           type="button"
           @click.stop="openInExternalBrowser"
           class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg text-xs flex items-center gap-1"
-          title="Открыть в браузере"
+          title="РћС‚РєСЂС‹С‚СЊ РІ Р±СЂР°СѓР·РµСЂРµ"
         >
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
@@ -52,7 +52,7 @@
       </div>
     </div>
 
-    <!-- Спиннер загрузки / буферизации -->
+    <!-- РЎРїРёРЅРЅРµСЂ Р·Р°РіСЂСѓР·РєРё / Р±СѓС„РµСЂРёР·Р°С†РёРё -->
     <div
       v-if="(isLoading || isBuffering) && !hasError"
       class="absolute inset-0 flex items-center justify-center bg-zinc-950/60 z-20 pointer-events-none"
@@ -60,18 +60,18 @@
       <div class="w-9 h-9 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></div>
     </div>
 
-    <!-- Сообщение об ошибке -->
+    <!-- РЎРѕРѕР±С‰РµРЅРёРµ РѕР± РѕС€РёР±РєРµ -->
     <div
       v-if="hasError"
       class="absolute inset-0 flex flex-col items-center justify-center gap-2 z-20 bg-zinc-950/90 text-zinc-400 text-xs px-4 text-center"
     >
-      <span>Не удалось загрузить видеопоток</span>
+      <span>РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ РІРёРґРµРѕРїРѕС‚РѕРє</span>
       <button type="button" @click="setupVideo" class="mt-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl">
-        Повторить попытку
+        РџРѕРІС‚РѕСЂРёС‚СЊ РїРѕРїС‹С‚РєСѓ
       </button>
     </div>
 
-    <!-- 1. Резервный Iframe (delivembd / kodik) -->
+    <!-- 1. Р РµР·РµСЂРІРЅС‹Р№ Iframe (delivembd / kodik) -->
     <iframe
       v-if="resolvedUrl && isIframe"
       :key="'iframe_' + streamKey"
@@ -85,7 +85,7 @@
       @load="isLoading = false"
     ></iframe>
 
-    <!-- 2. Кастомный HTML5 / HLS плеер (.mp4 / .m3u8 / VK) -->
+    <!-- 2. РљР°СЃС‚РѕРјРЅС‹Р№ HTML5 / HLS РїР»РµРµСЂ (.mp4 / .m3u8 / VK) -->
     <template v-else-if="resolvedUrl">
       <video
         ref="videoEl"
@@ -108,20 +108,20 @@
         @error="onError"
       ></video>
 
-      <!-- Центральная кнопка Play при паузе -->
+      <!-- Р¦РµРЅС‚СЂР°Р»СЊРЅР°СЏ РєРЅРѕРїРєР° Play РїСЂРё РїР°СѓР·Рµ -->
       <button
         v-if="!isPlaying && !isLoading && !isBuffering && !hasError"
         type="button"
         @click.stop="togglePlay"
         class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-14 h-14 rounded-full bg-rose-500/90 hover:bg-rose-500 text-white flex items-center justify-center shadow-2xl backdrop-blur-sm transition-transform active:scale-90"
-        aria-label="Воспроизвести"
+        aria-label="Р’РѕСЃРїСЂРѕРёР·РІРµСЃС‚Рё"
       >
         <svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
           <path d="M8 5v14l11-7z" />
         </svg>
       </button>
 
-      <!-- Нижняя панель управления кастомного плеера -->
+      <!-- РќРёР¶РЅСЏСЏ РїР°РЅРµР»СЊ СѓРїСЂР°РІР»РµРЅРёСЏ РєР°СЃС‚РѕРјРЅРѕРіРѕ РїР»РµРµСЂР° -->
       <div
         :class="[
           'absolute left-0 right-0 bottom-0 z-20 px-3 pb-3 pt-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-200',
@@ -129,7 +129,7 @@
         ]"
         @click.stop
       >
-        <!-- Полоса прогресса -->
+        <!-- РџРѕР»РѕСЃР° РїСЂРѕРіСЂРµСЃСЃР° -->
         <div class="py-2 cursor-pointer group" @click="seekByClick">
           <div class="relative h-1.5 bg-white/20 rounded-full overflow-visible">
             <div
@@ -145,7 +145,7 @@
           </div>
         </div>
 
-        <!-- Кнопки управления -->
+        <!-- РљРЅРѕРїРєРё СѓРїСЂР°РІР»РµРЅРёСЏ -->
         <div class="flex items-center justify-between gap-2 mt-1">
           <div class="flex items-center gap-1.5">
             <button
@@ -153,21 +153,21 @@
               @click="togglePlay"
               class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
             >
-              {{ isPlaying ? '❚❚' : '▶' }}
+              {{ isPlaying ? 'вќљвќљ' : 'в–¶' }}
             </button>
             <button
               type="button"
               @click="skip(-10)"
               class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
             >
-              -10с
+              -10СЃ
             </button>
             <button
               type="button"
               @click="skip(10)"
               class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
             >
-              +10с
+              +10СЃ
             </button>
             <span class="text-[11px] text-zinc-300 tabular-nums ml-1">
               {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
@@ -187,16 +187,16 @@
               @click="toggleMute"
               class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition"
             >
-              {{ isMuted ? '🔇' : '🔊' }}
+              {{ isMuted ? 'рџ”‡' : 'рџ”Љ' }}
             </button>
           </div>
         </div>
       </div>
     </template>
 
-    <!-- Заглушка при отсутствии URL -->
+    <!-- Р—Р°РіР»СѓС€РєР° РїСЂРё РѕС‚СЃСѓС‚СЃС‚РІРёРё URL -->
     <div v-else class="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs">
-      Видео недоступно
+      Р’РёРґРµРѕ РЅРµРґРѕСЃС‚СѓРїРЅРѕ
     </div>
   </div>
 </template>
@@ -436,7 +436,8 @@ async function setupVideo() {
   await nextTick()
   const video = videoEl.value
   if (!video) return
-
+  console.log('PLAYER DEBUG:', resolvedUrl.value, 'HLS:', Hls.isSupported())
+  console.log('PLAYER DEBUG:', resolvedUrl.value, 'HLS:', Hls.isSupported());
   if (resolvedUrl.value.toLowerCase().includes('m3u8')) {
     if (Hls.isSupported()) {
       hls = new Hls({ enableWorker: true })
@@ -478,3 +479,4 @@ onBeforeUnmount(() => {
   }
 })
 </script>
+
