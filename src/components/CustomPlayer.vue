@@ -1,5 +1,4 @@
-﻿```vue
-<template>
+﻿<template>
   <div
     ref="playerWrapper"
     :class="[
@@ -10,25 +9,28 @@
     @mousemove="showControlsTemporarily"
     @touchstart="showControlsTemporarily"
   >
-    <!-- Р’РµСЂС…РЅСЏСЏ РїР»Р°РІР°СЋС‰Р°СЏ РїР°РЅРµР»СЊ (РЅР°Р·РІР°РЅРёРµ + РєРЅРѕРїРєРё Telegram WebApp) -->
+    <!-- Верхняя плавающая панель (название + кнопки Telegram WebApp) -->
     <div
       :class="[
         'absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 transition-opacity duration-200',
         controlsVisible || !isPlaying || isIframe ? 'opacity-100' : 'opacity-0 pointer-events-none'
       ]"
     >
-      <div class="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-white text-xs font-medium truncate max-w-[65%]" v-if="title">
-        {{ title }}<span v-if="isSeries" class="text-zinc-400"> В· РЎ{{ season }} Р­{{ episode }}</span>
+      <div
+        v-if="title"
+        class="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-white text-xs font-medium truncate max-w-[65%]"
+      >
+        {{ title }}<span v-if="isSeries" class="text-zinc-400"> · С{{ season }} Э{{ episode }}</span>
       </div>
       <div v-else></div>
 
       <div class="flex items-center gap-2">
-        <!-- РџСЃРµРІРґРѕ-С„СѓР»Р»СЃРєСЂРёРЅ РґР»СЏ Telegram WebApp -->
+        <!-- Псевдо-фуллскрин для Telegram WebApp -->
         <button
           type="button"
           @click.stop="togglePseudoFullscreen"
           class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg"
-          :title="isPseudoFullscreen ? 'РЎРІРµСЂРЅСѓС‚СЊ' : 'Р Р°Р·РІРµСЂРЅСѓС‚СЊ РЅР° РІРµСЃСЊ СЌРєСЂР°РЅ'"
+          :title="isPseudoFullscreen ? 'Свернуть' : 'Развернуть на весь экран'"
         >
           <svg v-if="!isPseudoFullscreen" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
@@ -38,12 +40,12 @@
           </svg>
         </button>
 
-        <!-- РћС‚РєСЂС‹С‚СЊ РІРѕ РІРЅРµС€РЅРµРј Р±СЂР°СѓР·РµСЂРµ -->
+        <!-- Открыть во внешнем браузере -->
         <button
           type="button"
           @click.stop="openInExternalBrowser"
           class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg text-xs flex items-center gap-1"
-          title="РћС‚РєСЂС‹С‚СЊ РІ Р±СЂР°СѓР·РµСЂРµ"
+          title="Открыть в браузере"
         >
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
@@ -52,7 +54,7 @@
       </div>
     </div>
 
-    <!-- РЎРїРёРЅРЅРµСЂ Р·Р°РіСЂСѓР·РєРё / Р±СѓС„РµСЂРёР·Р°С†РёРё -->
+    <!-- Спиннер загрузки / буферизации -->
     <div
       v-if="(isLoading || isBuffering) && !hasError"
       class="absolute inset-0 flex items-center justify-center bg-zinc-950/60 z-20 pointer-events-none"
@@ -60,18 +62,18 @@
       <div class="w-9 h-9 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></div>
     </div>
 
-    <!-- РЎРѕРѕР±С‰РµРЅРёРµ РѕР± РѕС€РёР±РєРµ -->
+    <!-- Сообщение об ошибке -->
     <div
       v-if="hasError"
       class="absolute inset-0 flex flex-col items-center justify-center gap-2 z-20 bg-zinc-950/90 text-zinc-400 text-xs px-4 text-center"
     >
-      <span>РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РіСЂСѓР·РёС‚СЊ РІРёРґРµРѕРїРѕС‚РѕРє</span>
+      <span>Не удалось загрузить видеопоток</span>
       <button type="button" @click="setupVideo" class="mt-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl">
-        РџРѕРІС‚РѕСЂРёС‚СЊ РїРѕРїС‹С‚РєСѓ
+        Повторить попытку
       </button>
     </div>
 
-    <!-- 1. Р РµР·РµСЂРІРЅС‹Р№ Iframe (delivembd / kodik) -->
+    <!-- 1. Резервный Iframe (delivembd / kodik) -->
     <iframe
       v-if="resolvedUrl && isIframe"
       :key="'iframe_' + streamKey"
@@ -85,7 +87,7 @@
       @load="isLoading = false"
     ></iframe>
 
-    <!-- 2. РљР°СЃС‚РѕРјРЅС‹Р№ HTML5 / HLS РїР»РµРµСЂ (.mp4 / .m3u8 / VK) -->
+    <!-- 2. Кастомный HTML5 / HLS плеер (.mp4 / .m3u8 / VK) -->
     <template v-else-if="resolvedUrl">
       <video
         ref="videoEl"
@@ -108,20 +110,20 @@
         @error="onError"
       ></video>
 
-      <!-- Р¦РµРЅС‚СЂР°Р»СЊРЅР°СЏ РєРЅРѕРїРєР° Play РїСЂРё РїР°СѓР·Рµ -->
+      <!-- Центральная кнопка Play при паузе -->
       <button
         v-if="!isPlaying && !isLoading && !isBuffering && !hasError"
         type="button"
         @click.stop="togglePlay"
         class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-14 h-14 rounded-full bg-rose-500/90 hover:bg-rose-500 text-white flex items-center justify-center shadow-2xl backdrop-blur-sm transition-transform active:scale-90"
-        aria-label="Р’РѕСЃРїСЂРѕРёР·РІРµСЃС‚Рё"
+        aria-label="Воспроизвести"
       >
         <svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
           <path d="M8 5v14l11-7z" />
         </svg>
       </button>
 
-      <!-- РќРёР¶РЅСЏСЏ РїР°РЅРµР»СЊ СѓРїСЂР°РІР»РµРЅРёСЏ РєР°СЃС‚РѕРјРЅРѕРіРѕ РїР»РµРµСЂР° -->
+      <!-- Нижняя панель управления кастомного плеера -->
       <div
         :class="[
           'absolute left-0 right-0 bottom-0 z-20 px-3 pb-3 pt-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-200',
@@ -129,7 +131,7 @@
         ]"
         @click.stop
       >
-        <!-- РџРѕР»РѕСЃР° РїСЂРѕРіСЂРµСЃСЃР° -->
+        <!-- Полоса прогресса -->
         <div class="py-2 cursor-pointer group" @click="seekByClick">
           <div class="relative h-1.5 bg-white/20 rounded-full overflow-visible">
             <div
@@ -145,7 +147,7 @@
           </div>
         </div>
 
-        <!-- РљРЅРѕРїРєРё СѓРїСЂР°РІР»РµРЅРёСЏ -->
+        <!-- Кнопки управления -->
         <div class="flex items-center justify-between gap-2 mt-1">
           <div class="flex items-center gap-1.5">
             <button
@@ -153,21 +155,21 @@
               @click="togglePlay"
               class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
             >
-              {{ isPlaying ? 'вќљвќљ' : 'в–¶' }}
+              {{ isPlaying ? '❚❚' : '▶' }}
             </button>
             <button
               type="button"
               @click="skip(-10)"
               class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
             >
-              -10СЃ
+              -10с
             </button>
             <button
               type="button"
               @click="skip(10)"
               class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
             >
-              +10СЃ
+              +10с
             </button>
             <span class="text-[11px] text-zinc-300 tabular-nums ml-1">
               {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
@@ -187,16 +189,16 @@
               @click="toggleMute"
               class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition"
             >
-              {{ isMuted ? 'рџ”‡' : 'рџ”Љ' }}
+              {{ isMuted ? '🔇' : '🔊' }}
             </button>
           </div>
         </div>
       </div>
     </template>
 
-    <!-- Р—Р°РіР»СѓС€РєР° РїСЂРё РѕС‚СЃСѓС‚СЃС‚РІРёРё URL -->
+    <!-- Заглушка при отсутствии URL -->
     <div v-else class="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs">
-      Р’РёРґРµРѕ РЅРµРґРѕСЃС‚СѓРїРЅРѕ
+      Видео недоступно
     </div>
   </div>
 </template>
@@ -238,6 +240,7 @@ const controlsVisible = ref(true)
 
 let hls = null
 let hideTimer = null
+let mediaRecoveries = 0
 
 const rawUrl = computed(() => (props.videoUrl || props.src || '').trim())
 
@@ -264,10 +267,19 @@ const embedUrl = computed(() => {
   }
 })
 
-const isDirectExt = (link) => /\.(mp4|m3u8|webm|mov)(\?|$)/i.test(link)
+const isDirectExt = (link) => /\.(mp4|m3u8|webm|mov)(\?|$|&)/i.test(link)
 
 const getApiBase = () =>
-  (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+  (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+
+const toAbsoluteUrl = (link) => {
+  if (!link) return link
+  const base = getApiBase()
+  if (link.startsWith('/') && base) {
+    return `${base}${link}`
+  }
+  return link
+}
 
 function triggerHaptic() {
   window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light')
@@ -391,6 +403,7 @@ function destroyHls() {
     hls.destroy()
     hls = null
   }
+  mediaRecoveries = 0
 }
 
 async function setupVideo() {
@@ -411,7 +424,7 @@ async function setupVideo() {
   const lower = source.toLowerCase()
 
   if (isDirectExt(source)) {
-    resolvedUrl.value = source
+    resolvedUrl.value = toAbsoluteUrl(source)
     isIframe.value = false
   } else if (lower.includes('delivembd') || lower.includes('kodik')) {
     resolvedUrl.value = source
@@ -423,10 +436,10 @@ async function setupVideo() {
         `${getApiBase()}/api/v1/movies/stream?url=${encodeURIComponent(source)}`
       )
       const data = await res.json()
-      resolvedUrl.value = data.stream_url || source
+      resolvedUrl.value = toAbsoluteUrl(data.stream_url || source)
       isIframe.value = data.type !== 'direct'
     } catch {
-      resolvedUrl.value = source
+      resolvedUrl.value = toAbsoluteUrl(source)
       isIframe.value = !isDirectExt(source)
     }
   }
@@ -436,16 +449,33 @@ async function setupVideo() {
   await nextTick()
   const video = videoEl.value
   if (!video) return
+
   console.log('PLAYER DEBUG:', resolvedUrl.value, 'HLS:', Hls.isSupported())
-  console.log('PLAYER DEBUG:', resolvedUrl.value, 'HLS:', Hls.isSupported());
+
   if (resolvedUrl.value.toLowerCase().includes('m3u8')) {
     if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true })
+      hls = new Hls({
+        enableWorker: true,
+        xhrSetup: (xhr, url) => {
+          const abs = toAbsoluteUrl(url)
+          if (abs !== url) {
+            xhr.open('GET', abs, true)
+          }
+        }
+      })
       hls.loadSource(resolvedUrl.value)
       hls.attachMedia(video)
       hls.on(Hls.Events.ERROR, (_, data) => {
         console.error('HLS ERROR:', data.type, data.details, data)
-        if (data.fatal) onError()
+        if (!data.fatal) return
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hls) {
+          hls.startLoad()
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hls && mediaRecoveries < 2) {
+          mediaRecoveries += 1
+          hls.recoverMediaError()
+        } else {
+          onError()
+        }
       })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = resolvedUrl.value
@@ -479,4 +509,3 @@ onBeforeUnmount(() => {
   }
 })
 </script>
-
