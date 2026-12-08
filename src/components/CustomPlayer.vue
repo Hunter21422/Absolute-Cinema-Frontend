@@ -436,7 +436,7 @@ async function setupVideo() {
   const video = videoEl.value
   if (!video) return
 
-  if (/\.m3u8(\?|$)/i.test(resolvedUrl.value)) {
+  if (resolvedUrl.value.toLowerCase().includes('m3u8')) {
     if (Hls.isSupported()) {
       hls = new Hls({ enableWorker: true })
       hls.loadSource(resolvedUrl.value)
