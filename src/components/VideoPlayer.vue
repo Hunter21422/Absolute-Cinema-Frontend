@@ -237,6 +237,7 @@ const controlsVisible = ref(true)
 
 let hls = null
 let hideTimer = null
+let mediaRecoveries = 0
 
 const rawUrl = computed(() => (props.videoUrl || props.src || '').trim())
 
@@ -263,10 +264,35 @@ const embedUrl = computed(() => {
   }
 })
 
-const isDirectExt = (link) => /\.(mp4|m3u8|webm|mov)(\?|$)/i.test(link)
+const safeDecode = (link) => {
+  try {
+    return decodeURIComponent(link)
+  } catch {
+    return link
+  }
+}
+
+const isHlsUrl = (link) => {
+  const decoded = safeDecode(link)
+  return /\.m3u8(\?|$|&)/i.test(decoded) || /\.m3u8(\?|$|&)/i.test(link) || link.toLowerCase().includes('m3u8')
+}
+
+const isDirectExt = (link) => {
+  const decoded = safeDecode(link)
+  return /\.(mp4|m3u8|webm|mov)(\?|$|&)/i.test(decoded) || /\.(mp4|m3u8|webm|mov)(\?|$|&)/i.test(link)
+}
 
 const getApiBase = () =>
-  (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+  (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+
+const toAbsoluteUrl = (link) => {
+  if (!link) return link
+  const base = getApiBase()
+  if (link.startsWith('/') && base) {
+    return `${base}${link}`
+  }
+  return link
+}
 
 function triggerHaptic() {
   window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light')
@@ -390,6 +416,7 @@ function destroyHls() {
     hls.destroy()
     hls = null
   }
+  mediaRecoveries = 0
 }
 
 async function setupVideo() {
@@ -410,7 +437,7 @@ async function setupVideo() {
   const lower = source.toLowerCase()
 
   if (isDirectExt(source)) {
-    resolvedUrl.value = source
+    resolvedUrl.value = toAbsoluteUrl(source)
     isIframe.value = false
   } else if (lower.includes('delivembd') || lower.includes('kodik')) {
     resolvedUrl.value = source
@@ -422,10 +449,10 @@ async function setupVideo() {
         `${getApiBase()}/api/v1/movies/stream?url=${encodeURIComponent(source)}`
       )
       const data = await res.json()
-      resolvedUrl.value = data.stream_url || source
+      resolvedUrl.value = toAbsoluteUrl(data.stream_url || source)
       isIframe.value = data.type !== 'direct'
     } catch {
-      resolvedUrl.value = source
+      resolvedUrl.value = toAbsoluteUrl(source)
       isIframe.value = !isDirectExt(source)
     }
   }
@@ -436,13 +463,30 @@ async function setupVideo() {
   const video = videoEl.value
   if (!video) return
 
-  if (/\.m3u8(\?|$)/i.test(resolvedUrl.value)) {
+  if (isHlsUrl(resolvedUrl.value)) {
     if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true })
+      hls = new Hls({
+        enableWorker: true,
+        xhrSetup: (xhr, url) => {
+          const abs = toAbsoluteUrl(url)
+          if (abs !== url) {
+            xhr.open('GET', abs, true)
+          }
+        }
+      })
       hls.loadSource(resolvedUrl.value)
       hls.attachMedia(video)
       hls.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) onError()
+        console.error('HLS ERROR:', data.type, data.details, data)
+        if (!data.fatal) return
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hls) {
+          hls.startLoad()
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hls && mediaRecoveries < 2) {
+          mediaRecoveries += 1
+          hls.recoverMediaError()
+        } else {
+          onError()
+        }
       })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = resolvedUrl.value
