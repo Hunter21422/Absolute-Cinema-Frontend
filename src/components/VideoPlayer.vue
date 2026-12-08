@@ -203,7 +203,7 @@
       </div>
     </div>
 
-    <!-- Панель выбора сезона, серии и озвучки для сериалов и мультсериалов -->
+    <!-- Панель выбора сезона, серии и озвучки -->
     <div
       v-if="showEpisodeBar"
       class="flex flex-wrap items-center gap-2 px-1"
@@ -264,6 +264,13 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import Hls from 'hls.js'
 
+const DEFAULT_EPISODES = Array.from({ length: 24 }, (_, i) => i + 1)
+const DEFAULT_SEASONS_MAP = {
+  '1': DEFAULT_EPISODES,
+  '2': DEFAULT_EPISODES,
+  '3': DEFAULT_EPISODES
+}
+
 const props = defineProps({
   videoUrl: { type: String, default: '' },
   src: { type: String, default: '' },
@@ -309,18 +316,30 @@ let mediaRecoveries = 0
 
 const rawUrl = computed(() => (props.videoUrl || props.src || '').trim())
 
+const isDelivembdSource = computed(() => {
+  const l = rawUrl.value.toLowerCase()
+  return l.includes('delivembd') || l.includes('zona://') || l.includes('rezka://') || l.includes('zona.plus') || l.includes('rezka')
+})
+
+const effectiveSeasonsMap = computed(() => {
+  const hasReal = seasonsMap.value && Object.keys(seasonsMap.value).length > 0
+  if (hasReal) return seasonsMap.value
+  if (props.isSeries || isDelivembdSource.value) return DEFAULT_SEASONS_MAP
+  return {}
+})
+
 const seasonOptions = computed(() => {
-  const keys = Object.keys(seasonsMap.value || {})
+  const keys = Object.keys(effectiveSeasonsMap.value || {})
   return keys.map((k) => Number(k)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
 })
 
 const episodeOptions = computed(() => {
-  const list = seasonsMap.value?.[String(activeSeason.value)] || []
+  const list = effectiveSeasonsMap.value?.[String(activeSeason.value)] || DEFAULT_EPISODES
   return list.map((n) => Number(n)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
 })
 
 const effectiveIsSeries = computed(() =>
-  Boolean(props.isSeries || metaIsSeries.value || seasonOptions.value.length > 0)
+  Boolean(props.isSeries || metaIsSeries.value || isDelivembdSource.value || seasonOptions.value.length > 0)
 )
 
 const showEpisodeBar = computed(() =>
@@ -334,7 +353,7 @@ const hasNextEpisode = computed(() => {
   const sIdx = seasonOptions.value.indexOf(activeSeason.value)
   if (sIdx !== -1 && sIdx + 1 < seasonOptions.value.length) {
     const nextS = seasonOptions.value[sIdx + 1]
-    return (seasonsMap.value?.[String(nextS)] || []).length > 0
+    return (effectiveSeasonsMap.value?.[String(nextS)] || []).length > 0
   }
   return false
 })
@@ -393,7 +412,9 @@ const toAbsoluteUrl = (link) => {
 }
 
 function triggerHaptic() {
-  window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light')
+  try {
+    window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light')
+  } catch {}
 }
 
 function showControlsTemporarily() {
@@ -487,12 +508,8 @@ function emitSelection() {
 function onSeasonChange(nextSeason) {
   triggerHaptic()
   activeSeason.value = nextSeason
-  const eps = seasonsMap.value?.[String(nextSeason)] || []
-  if (eps.length > 0) {
-    activeEpisode.value = Number(eps[0])
-  } else {
-    activeEpisode.value = 1
-  }
+  const eps = effectiveSeasonsMap.value?.[String(nextSeason)] || DEFAULT_EPISODES
+  activeEpisode.value = eps.length > 0 ? Number(eps[0]) : 1
   emitSelection()
   setupVideo()
 }
@@ -521,7 +538,7 @@ function playNextEpisode() {
   const sIdx = seasonOptions.value.indexOf(activeSeason.value)
   if (sIdx !== -1 && sIdx + 1 < seasonOptions.value.length) {
     const nextS = seasonOptions.value[sIdx + 1]
-    const nextEps = seasonsMap.value?.[String(nextS)] || []
+    const nextEps = effectiveSeasonsMap.value?.[String(nextS)] || DEFAULT_EPISODES
     activeSeason.value = nextS
     activeEpisode.value = nextEps.length ? Number(nextEps[0]) : 1
     emitSelection()
@@ -542,17 +559,15 @@ function togglePseudoFullscreen() {
   isPseudoFullscreen.value = !isPseudoFullscreen.value
   const tg = window.Telegram?.WebApp
 
-  if (isPseudoFullscreen.value) {
-    tg?.requestFullscreen?.()
-    tg?.disableVerticalSwipes?.()
-    try {
+  try {
+    if (isPseudoFullscreen.value) {
+      if (tg?.isVersionAtLeast?.('8.0')) tg?.requestFullscreen?.()
+      if (tg?.isVersionAtLeast?.('7.7')) tg?.disableVerticalSwipes?.()
       screen?.orientation?.lock?.('landscape').catch(() => {})
-    } catch (e) {}
-  } else {
-    try {
+    } else {
       screen?.orientation?.unlock?.()
-    } catch (e) {}
-  }
+    }
+  } catch {}
 }
 
 function openInExternalBrowser() {
@@ -560,9 +575,13 @@ function openInExternalBrowser() {
   if (!targetUrl) return
   const tg = window.Telegram?.WebApp
 
-  if (typeof tg?.openLink === 'function') {
-    tg.openLink(targetUrl)
-  } else {
+  try {
+    if (typeof tg?.openLink === 'function') {
+      tg.openLink(targetUrl)
+    } else {
+      window.open(targetUrl, '_blank')
+    }
+  } catch {
     window.open(targetUrl, '_blank')
   }
 }
@@ -604,7 +623,9 @@ async function fetchEpisodeMeta(source) {
     const data = await res.json()
 
     metaIsSeries.value = Boolean(data.is_series)
-    seasonsMap.value = data.seasons || {}
+    if (data.seasons && Object.keys(data.seasons).length > 0) {
+      seasonsMap.value = data.seasons
+    }
 
     const trList = Array.isArray(data.translators)
       ? data.translators.map((t, idx) =>
@@ -628,7 +649,7 @@ async function fetchEpisodeMeta(source) {
       if (!sNums.includes(activeSeason.value)) {
         activeSeason.value = sNums[0]
       }
-      const eps = seasonsMap.value[String(activeSeason.value)] || []
+      const eps = effectiveSeasonsMap.value[String(activeSeason.value)] || DEFAULT_EPISODES
       if (eps.length > 0 && !eps.includes(activeEpisode.value)) {
         activeEpisode.value = Number(eps[0])
       }
@@ -775,8 +796,10 @@ onMounted(async () => {
   await setupVideo()
   showControlsTemporarily()
   const tg = window.Telegram?.WebApp
-  tg?.expand?.()
-  tg?.disableVerticalSwipes?.()
+  try {
+    tg?.expand?.()
+    if (tg?.isVersionAtLeast?.('7.7')) tg?.disableVerticalSwipes?.()
+  } catch {}
 })
 
 onBeforeUnmount(() => {
@@ -785,7 +808,7 @@ onBeforeUnmount(() => {
   if (isPseudoFullscreen.value) {
     try {
       screen?.orientation?.unlock?.()
-    } catch (e) {}
+    } catch {}
   }
 })
 </script>
