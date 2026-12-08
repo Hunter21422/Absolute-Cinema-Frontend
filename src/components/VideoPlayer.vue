@@ -1,201 +1,261 @@
 <template>
-  <div
-    ref="playerWrapper"
-    :class="[
-      isPseudoFullscreen
-        ? 'fixed inset-0 z-[9999] bg-black flex flex-col justify-center items-center w-screen h-screen'
-        : 'relative w-full aspect-video bg-black rounded-3xl overflow-hidden border border-white/10 shadow-2xl select-none'
-    ]"
-    @mousemove="showControlsTemporarily"
-    @touchstart="showControlsTemporarily"
-  >
-    <!-- Верхняя плавающая панель (название + кнопки Telegram WebApp) -->
+  <div class="w-full flex flex-col gap-2.5">
     <div
+      ref="playerWrapper"
       :class="[
-        'absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 transition-opacity duration-200',
-        controlsVisible || !isPlaying || isIframe ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        isPseudoFullscreen
+          ? 'fixed inset-0 z-[9999] bg-black flex flex-col justify-center items-center w-screen h-screen'
+          : 'relative w-full aspect-video bg-black rounded-3xl overflow-hidden border border-white/10 shadow-2xl select-none'
       ]"
+      @mousemove="showControlsTemporarily"
+      @touchstart="showControlsTemporarily"
     >
-      <div class="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-white text-xs font-medium truncate max-w-[65%]" v-if="title">
-        {{ title }}<span v-if="isSeries" class="text-zinc-400"> · С{{ season }} Э{{ episode }}</span>
-      </div>
-      <div v-else></div>
-
-      <div class="flex items-center gap-2">
-        <!-- Псевдо-фуллскрин для Telegram WebApp -->
-        <button
-          type="button"
-          @click.stop="togglePseudoFullscreen"
-          class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg"
-          :title="isPseudoFullscreen ? 'Свернуть' : 'Развернуть на весь экран'"
-        >
-          <svg v-if="!isPseudoFullscreen" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
-          </svg>
-          <svg v-else class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-
-        <!-- Открыть во внешнем браузере -->
-        <button
-          type="button"
-          @click.stop="openInExternalBrowser"
-          class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg text-xs flex items-center gap-1"
-          title="Открыть в браузере"
-        >
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    <!-- Спиннер загрузки / буферизации -->
-    <div
-      v-if="(isLoading || isBuffering) && !hasError"
-      class="absolute inset-0 flex items-center justify-center bg-zinc-950/60 z-20 pointer-events-none"
-    >
-      <div class="w-9 h-9 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></div>
-    </div>
-
-    <!-- Сообщение об ошибке -->
-    <div
-      v-if="hasError"
-      class="absolute inset-0 flex flex-col items-center justify-center gap-2 z-20 bg-zinc-950/90 text-zinc-400 text-xs px-4 text-center"
-    >
-      <span>Не удалось загрузить видеопоток</span>
-      <button type="button" @click="setupVideo" class="mt-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl">
-        Повторить попытку
-      </button>
-    </div>
-
-    <!-- 1. Резервный Iframe (delivembd / kodik) -->
-    <iframe
-      v-if="resolvedUrl && isIframe"
-      :key="'iframe_' + streamKey"
-      :src="embedUrl"
-      class="w-full h-full border-0 relative z-10"
-      allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *; gyroscope *; accelerometer *"
-      allowfullscreen="true"
-      webkitallowfullscreen="true"
-      mozallowfullscreen="true"
-      frameborder="0"
-      @load="isLoading = false"
-    ></iframe>
-
-    <!-- 2. Кастомный HTML5 / HLS плеер (.mp4 / .m3u8 / VK) -->
-    <template v-else-if="resolvedUrl">
-      <video
-        ref="videoEl"
-        :key="'video_' + streamKey"
-        class="w-full h-full object-contain relative z-10 bg-black"
-        :poster="poster || undefined"
-        playsinline
-        webkit-playsinline
-        preload="metadata"
-        @click="togglePlay"
-        @loadedmetadata="onLoadedMetadata"
-        @canplay="isLoading = false; isBuffering = false"
-        @loadeddata="isLoading = false"
-        @timeupdate="onTimeUpdate"
-        @play="isPlaying = true"
-        @pause="isPlaying = false; controlsVisible = true"
-        @ended="isPlaying = false; controlsVisible = true"
-        @waiting="isBuffering = true"
-        @playing="isBuffering = false; isLoading = false"
-        @error="onError"
-      ></video>
-
-      <!-- Центральная кнопка Play при паузе -->
-      <button
-        v-if="!isPlaying && !isLoading && !isBuffering && !hasError"
-        type="button"
-        @click.stop="togglePlay"
-        class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-14 h-14 rounded-full bg-rose-500/90 hover:bg-rose-500 text-white flex items-center justify-center shadow-2xl backdrop-blur-sm transition-transform active:scale-90"
-        aria-label="Воспроизвести"
-      >
-        <svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-          <path d="M8 5v14l11-7z" />
-        </svg>
-      </button>
-
-      <!-- Нижняя панель управления кастомного плеера -->
+      <!-- Верхняя плавающая панель (название + кнопки Telegram WebApp) -->
       <div
         :class="[
-          'absolute left-0 right-0 bottom-0 z-20 px-3 pb-3 pt-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-200',
-          controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          'absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 transition-opacity duration-200',
+          controlsVisible || !isPlaying || isIframe ? 'opacity-100' : 'opacity-0 pointer-events-none'
         ]"
-        @click.stop
       >
-        <!-- Полоса прогресса -->
-        <div class="py-2 cursor-pointer group" @click="seekByClick">
-          <div class="relative h-1.5 bg-white/20 rounded-full overflow-visible">
-            <div
-              class="absolute top-0 left-0 h-full bg-white/35 rounded-full"
-              :style="{ width: bufferedPercent + '%' }"
-            ></div>
-            <div
-              class="relative h-full bg-rose-500 rounded-full"
-              :style="{ width: progressPercent + '%' }"
-            >
-              <span class="absolute -right-1.5 -top-1 w-3.5 h-3.5 rounded-full bg-white shadow"></span>
+        <div
+          class="px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/10 text-white text-xs font-medium truncate max-w-[65%]"
+          v-if="title"
+        >
+          {{ title }}<span v-if="effectiveIsSeries" class="text-zinc-400"> · С{{ activeSeason }} Э{{ activeEpisode }}</span>
+        </div>
+        <div v-else></div>
+
+        <div class="flex items-center gap-2">
+          <!-- Псевдо-фуллскрин для Telegram WebApp -->
+          <button
+            type="button"
+            @click.stop="togglePseudoFullscreen"
+            class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg"
+            :title="isPseudoFullscreen ? 'Свернуть' : 'Развернуть на весь экран'"
+          >
+            <svg v-if="!isPseudoFullscreen" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5h-4m4 0v4m0-4l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+            </svg>
+            <svg v-else class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+
+          <!-- Открыть во внешнем браузере -->
+          <button
+            type="button"
+            @click.stop="openInExternalBrowser"
+            class="p-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-white hover:bg-white/20 transition-all shadow-lg text-xs flex items-center gap-1"
+            title="Открыть в браузере"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Спиннер загрузки / буферизации -->
+      <div
+        v-if="(isLoading || isBuffering) && !hasError"
+        class="absolute inset-0 flex items-center justify-center bg-zinc-950/60 z-20 pointer-events-none"
+      >
+        <div class="w-9 h-9 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+
+      <!-- Сообщение об ошибке -->
+      <div
+        v-if="hasError"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-2 z-20 bg-zinc-950/90 text-zinc-400 text-xs px-4 text-center"
+      >
+        <span>Не удалось загрузить видеопоток</span>
+        <button type="button" @click="setupVideo" class="mt-2 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl">
+          Повторить попытку
+        </button>
+      </div>
+
+      <!-- 1. Резервный Iframe (delivembd / kodik) -->
+      <iframe
+        v-if="resolvedUrl && isIframe"
+        :key="'iframe_' + streamKey"
+        :src="embedUrl"
+        class="w-full h-full border-0 relative z-10"
+        allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *; gyroscope *; accelerometer *"
+        allowfullscreen="true"
+        webkitallowfullscreen="true"
+        mozallowfullscreen="true"
+        frameborder="0"
+        @load="isLoading = false"
+      ></iframe>
+
+      <!-- 2. Кастомный HTML5 / HLS плеер (.mp4 / .m3u8 / VK) -->
+      <template v-else-if="resolvedUrl">
+        <video
+          ref="videoEl"
+          :key="'video_' + streamKey"
+          class="w-full h-full object-contain relative z-10 bg-black"
+          :poster="poster || undefined"
+          playsinline
+          webkit-playsinline
+          preload="metadata"
+          @click="togglePlay"
+          @loadedmetadata="onLoadedMetadata"
+          @canplay="isLoading = false; isBuffering = false"
+          @loadeddata="isLoading = false"
+          @timeupdate="onTimeUpdate"
+          @play="isPlaying = true"
+          @pause="isPlaying = false; controlsVisible = true"
+          @ended="onEnded"
+          @waiting="isBuffering = true"
+          @playing="isBuffering = false; isLoading = false"
+          @error="onError"
+        ></video>
+
+        <!-- Центральная кнопка Play при паузе -->
+        <button
+          v-if="!isPlaying && !isLoading && !isBuffering && !hasError"
+          type="button"
+          @click.stop="togglePlay"
+          class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-14 h-14 rounded-full bg-rose-500/90 hover:bg-rose-500 text-white flex items-center justify-center shadow-2xl backdrop-blur-sm transition-transform active:scale-90"
+          aria-label="Воспроизвести"
+        >
+          <svg class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        </button>
+
+        <!-- Нижняя панель управления кастомного плеера -->
+        <div
+          :class="[
+            'absolute left-0 right-0 bottom-0 z-20 px-3 pb-3 pt-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-200',
+            controlsVisible || !isPlaying ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          ]"
+          @click.stop
+        >
+          <!-- Полоса прогресса -->
+          <div class="py-2 cursor-pointer group" @click="seekByClick">
+            <div class="relative h-1.5 bg-white/20 rounded-full overflow-visible">
+              <div
+                class="absolute top-0 left-0 h-full bg-white/35 rounded-full"
+                :style="{ width: bufferedPercent + '%' }"
+              ></div>
+              <div
+                class="relative h-full bg-rose-500 rounded-full"
+                :style="{ width: progressPercent + '%' }"
+              >
+                <span class="absolute -right-1.5 -top-1 w-3.5 h-3.5 rounded-full bg-white shadow"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Кнопки управления -->
+          <div class="flex items-center justify-between gap-2 mt-1">
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                @click="togglePlay"
+                class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
+              >
+                {{ isPlaying ? '❚❚' : '▶' }}
+              </button>
+              <button
+                type="button"
+                @click="skip(-10)"
+                class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
+              >
+                -10с
+              </button>
+              <button
+                type="button"
+                @click="skip(10)"
+                class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
+              >
+                +10с
+              </button>
+              <span class="text-[11px] text-zinc-300 tabular-nums ml-1">
+                {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                @click="cycleSpeed"
+                class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
+              >
+                {{ playbackRate }}x
+              </button>
+              <button
+                type="button"
+                @click="toggleMute"
+                class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition"
+              >
+                {{ isMuted ? '🔇' : '🔊' }}
+              </button>
             </div>
           </div>
         </div>
+      </template>
 
-        <!-- Кнопки управления -->
-        <div class="flex items-center justify-between gap-2 mt-1">
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              @click="togglePlay"
-              class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
-            >
-              {{ isPlaying ? '❚❚' : '▶' }}
-            </button>
-            <button
-              type="button"
-              @click="skip(-10)"
-              class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
-            >
-              -10с
-            </button>
-            <button
-              type="button"
-              @click="skip(10)"
-              class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium transition"
-            >
-              +10с
-            </button>
-            <span class="text-[11px] text-zinc-300 tabular-nums ml-1">
-              {{ formatTime(currentTime) }} / {{ formatTime(duration) }}
-            </span>
-          </div>
-
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              @click="cycleSpeed"
-              class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition"
-            >
-              {{ playbackRate }}x
-            </button>
-            <button
-              type="button"
-              @click="toggleMute"
-              class="px-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs transition"
-            >
-              {{ isMuted ? '🔇' : '🔊' }}
-            </button>
-          </div>
-        </div>
+      <!-- Заглушка при отсутствии URL -->
+      <div v-else class="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs">
+        Видео недоступно
       </div>
-    </template>
+    </div>
 
-    <!-- Заглушка при отсутствии URL -->
-    <div v-else class="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs">
-      Видео недоступно
+    <!-- Панель выбора сезона, серии и озвучки для сериалов и мультсериалов -->
+    <div
+      v-if="showEpisodeBar"
+      class="flex flex-wrap items-center gap-2 px-1"
+      @click.stop
+    >
+      <label v-if="seasonOptions.length" class="flex items-center gap-1.5 text-xs text-zinc-300">
+        <span class="text-zinc-400">Сезон</span>
+        <select
+          :value="activeSeason"
+          @change="onSeasonChange(Number($event.target.value))"
+          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 text-white text-xs border border-white/15 focus:outline-none focus:border-rose-500"
+        >
+          <option v-for="s in seasonOptions" :key="s" :value="s">
+            {{ s }} сезон
+          </option>
+        </select>
+      </label>
+
+      <label v-if="episodeOptions.length" class="flex items-center gap-1.5 text-xs text-zinc-300">
+        <span class="text-zinc-400">Серия</span>
+        <select
+          :value="activeEpisode"
+          @change="onEpisodeChange(Number($event.target.value))"
+          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 text-white text-xs border border-white/15 focus:outline-none focus:border-rose-500"
+        >
+          <option v-for="ep in episodeOptions" :key="ep" :value="ep">
+            {{ ep }} серия
+          </option>
+        </select>
+      </label>
+
+      <label v-if="translatorOptions.length" class="flex items-center gap-1.5 text-xs text-zinc-300">
+        <span class="text-zinc-400">Озвучка</span>
+        <select
+          :value="activeTranslator"
+          @change="onTranslatorChange($event.target.value)"
+          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 text-white text-xs border border-white/15 focus:outline-none focus:border-rose-500 max-w-[200px]"
+        >
+          <option v-for="tr in translatorOptions" :key="tr.id" :value="tr.id">
+            {{ tr.name }}
+          </option>
+        </select>
+      </label>
+
+      <button
+        v-if="hasNextEpisode"
+        type="button"
+        @click="playNextEpisode"
+        class="ml-auto px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-medium transition"
+      >
+        Следующая серия →
+      </button>
     </div>
   </div>
 </template>
@@ -215,7 +275,7 @@ const props = defineProps({
   isSeries: { type: Boolean, default: false }
 })
 
-defineEmits(['close'])
+const emit = defineEmits(['close', 'update:season', 'update:episode', 'update:translation', 'episode-change'])
 
 const videoEl = ref(null)
 const playerWrapper = ref(null)
@@ -226,6 +286,14 @@ const isPseudoFullscreen = ref(false)
 
 const resolvedUrl = ref('')
 const isIframe = ref(true)
+
+const activeSeason = ref(props.season || 1)
+const activeEpisode = ref(props.episode || 1)
+const activeTranslator = ref(props.translation || '')
+
+const seasonsMap = ref({})
+const translatorOptions = ref([])
+const metaIsSeries = ref(false)
 
 const isPlaying = ref(false)
 const isMuted = ref(false)
@@ -241,23 +309,53 @@ let mediaRecoveries = 0
 
 const rawUrl = computed(() => (props.videoUrl || props.src || '').trim())
 
+const seasonOptions = computed(() => {
+  const keys = Object.keys(seasonsMap.value || {})
+  return keys.map((k) => Number(k)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
+})
+
+const episodeOptions = computed(() => {
+  const list = seasonsMap.value?.[String(activeSeason.value)] || []
+  return list.map((n) => Number(n)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
+})
+
+const effectiveIsSeries = computed(() =>
+  Boolean(props.isSeries || metaIsSeries.value || seasonOptions.value.length > 0)
+)
+
+const showEpisodeBar = computed(() =>
+  effectiveIsSeries.value && (seasonOptions.value.length > 0 || episodeOptions.value.length > 0 || translatorOptions.value.length > 0)
+)
+
+const hasNextEpisode = computed(() => {
+  const eps = episodeOptions.value
+  const curIdx = eps.indexOf(activeEpisode.value)
+  if (curIdx !== -1 && curIdx + 1 < eps.length) return true
+  const sIdx = seasonOptions.value.indexOf(activeSeason.value)
+  if (sIdx !== -1 && sIdx + 1 < seasonOptions.value.length) {
+    const nextS = seasonOptions.value[sIdx + 1]
+    return (seasonsMap.value?.[String(nextS)] || []).length > 0
+  }
+  return false
+})
+
 const progressPercent = computed(() =>
   duration.value ? Math.min(100, (currentTime.value / duration.value) * 100) : 0
 )
 
 const streamKey = computed(() =>
-  `${resolvedUrl.value}_s${props.season}_e${props.episode}_t${props.translation}`
+  `${resolvedUrl.value}_s${activeSeason.value}_e${activeEpisode.value}_t${activeTranslator.value}`
 )
 
 const embedUrl = computed(() => {
   const target = resolvedUrl.value || rawUrl.value
   try {
     const u = new URL(target, location.href)
-    if (props.isSeries) {
-      u.searchParams.set('season', String(props.season))
-      u.searchParams.set('episode', String(props.episode))
+    if (effectiveIsSeries.value) {
+      u.searchParams.set('season', String(activeSeason.value))
+      u.searchParams.set('episode', String(activeEpisode.value))
     }
-    if (props.translation) u.searchParams.set('translation', props.translation)
+    if (activeTranslator.value) u.searchParams.set('translation', activeTranslator.value)
     return u.toString()
   } catch {
     return target
@@ -367,6 +465,70 @@ function onTimeUpdate() {
   }
 }
 
+function onEnded() {
+  isPlaying.value = false
+  controlsVisible.value = true
+  if (hasNextEpisode.value) {
+    playNextEpisode()
+  }
+}
+
+function emitSelection() {
+  emit('update:season', activeSeason.value)
+  emit('update:episode', activeEpisode.value)
+  emit('update:translation', activeTranslator.value)
+  emit('episode-change', {
+    season: activeSeason.value,
+    episode: activeEpisode.value,
+    translation: activeTranslator.value
+  })
+}
+
+function onSeasonChange(nextSeason) {
+  triggerHaptic()
+  activeSeason.value = nextSeason
+  const eps = seasonsMap.value?.[String(nextSeason)] || []
+  if (eps.length > 0) {
+    activeEpisode.value = Number(eps[0])
+  } else {
+    activeEpisode.value = 1
+  }
+  emitSelection()
+  setupVideo()
+}
+
+function onEpisodeChange(nextEpisode) {
+  triggerHaptic()
+  activeEpisode.value = nextEpisode
+  emitSelection()
+  setupVideo()
+}
+
+function onTranslatorChange(nextTr) {
+  triggerHaptic()
+  activeTranslator.value = nextTr
+  emitSelection()
+  setupVideo()
+}
+
+function playNextEpisode() {
+  const eps = episodeOptions.value
+  const curIdx = eps.indexOf(activeEpisode.value)
+  if (curIdx !== -1 && curIdx + 1 < eps.length) {
+    onEpisodeChange(eps[curIdx + 1])
+    return
+  }
+  const sIdx = seasonOptions.value.indexOf(activeSeason.value)
+  if (sIdx !== -1 && sIdx + 1 < seasonOptions.value.length) {
+    const nextS = seasonOptions.value[sIdx + 1]
+    const nextEps = seasonsMap.value?.[String(nextS)] || []
+    activeSeason.value = nextS
+    activeEpisode.value = nextEps.length ? Number(nextEps[0]) : 1
+    emitSelection()
+    setupVideo()
+  }
+}
+
 function formatTime(sec) {
   if (!sec || isNaN(sec)) return '00:00'
   const h = Math.floor(sec / 3600)
@@ -419,6 +581,63 @@ function destroyHls() {
   mediaRecoveries = 0
 }
 
+async function fetchEpisodeMeta(source) {
+  seasonsMap.value = {}
+  translatorOptions.value = []
+  metaIsSeries.value = false
+
+  if (!source) return
+  const lower = source.toLowerCase()
+  const isCandidate =
+    props.isSeries ||
+    lower.startsWith('zona://') ||
+    lower.startsWith('rezka://') ||
+    lower.includes('delivembd') ||
+    lower.includes('zona.plus') ||
+    lower.includes('rezka')
+
+  if (!isCandidate) return
+
+  try {
+    const res = await fetch(`${getApiBase()}/api/v1/movies/rezka-info?url=${encodeURIComponent(source)}`)
+    if (!res.ok) return
+    const data = await res.json()
+
+    metaIsSeries.value = Boolean(data.is_series)
+    seasonsMap.value = data.seasons || {}
+
+    const trList = Array.isArray(data.translators)
+      ? data.translators.map((t, idx) =>
+          typeof t === 'object' && t !== null
+            ? { id: String(t.id ?? idx), name: String(t.name ?? t.title ?? `Озвучка ${idx + 1}`) }
+            : { id: String(idx), name: String(t) }
+        )
+      : []
+
+    if (!trList.length && props.translation) {
+      trList.push({ id: props.translation, name: props.translation })
+    }
+    translatorOptions.value = trList
+
+    if (trList.length > 0 && !trList.some((item) => item.id === activeTranslator.value)) {
+      activeTranslator.value = trList[0].id
+    }
+
+    const sNums = seasonOptions.value
+    if (sNums.length > 0) {
+      if (!sNums.includes(activeSeason.value)) {
+        activeSeason.value = sNums[0]
+      }
+      const eps = seasonsMap.value[String(activeSeason.value)] || []
+      if (eps.length > 0 && !eps.includes(activeEpisode.value)) {
+        activeEpisode.value = Number(eps[0])
+      }
+    }
+  } catch {
+    // Оставляем значения по умолчанию, если метаданные недоступны
+  }
+}
+
 async function setupVideo() {
   hasError.value = false
   isPlaying.value = false
@@ -434,22 +653,29 @@ async function setupVideo() {
   }
 
   isLoading.value = true
-  const lower = source.toLowerCase()
 
   if (isDirectExt(source)) {
     resolvedUrl.value = toAbsoluteUrl(source)
     isIframe.value = false
-  } else if (lower.includes('delivembd') || lower.includes('kodik')) {
-    resolvedUrl.value = source
-    isIframe.value = true
-    return
   } else {
     try {
-      const res = await fetch(
-        `${getApiBase()}/api/v1/movies/stream?url=${encodeURIComponent(source)}`
-      )
+      const params = new URLSearchParams({ url: source })
+      if (effectiveIsSeries.value) {
+        params.set('season', String(activeSeason.value))
+        params.set('episode', String(activeEpisode.value))
+      }
+      if (activeTranslator.value) {
+        params.set('translator_id', String(activeTranslator.value))
+      }
+      const res = await fetch(`${getApiBase()}/api/v1/movies/stream?${params.toString()}`)
       const data = await res.json()
-      resolvedUrl.value = toAbsoluteUrl(data.stream_url || source)
+      if (!data.stream_url) {
+        resolvedUrl.value = ''
+        isLoading.value = false
+        hasError.value = true
+        return
+      }
+      resolvedUrl.value = toAbsoluteUrl(data.stream_url)
       isIframe.value = data.type !== 'direct'
     } catch {
       resolvedUrl.value = toAbsoluteUrl(source)
@@ -478,11 +704,18 @@ async function setupVideo() {
       hls.attachMedia(video)
       hls.on(Hls.Events.ERROR, (_, data) => {
         console.error('HLS ERROR:', data.type, data.details, data)
-        if (!data.fatal) return
+        if (!data.fatal) {
+          if (data.details === Hls.ErrorDetails.BUFFER_APPEND_ERROR && hls) {
+            hls.nextLevel = -1
+            hls.recoverMediaError()
+          }
+          return
+        }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hls) {
           hls.startLoad()
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hls && mediaRecoveries < 2) {
           mediaRecoveries += 1
+          hls.nextLevel = -1
           hls.recoverMediaError()
         } else {
           onError()
@@ -500,10 +733,46 @@ async function setupVideo() {
   }
 }
 
-watch(() => [rawUrl.value, props.season, props.episode, props.translation], setupVideo)
+watch(
+  () => rawUrl.value,
+  async (val) => {
+    activeSeason.value = props.season || 1
+    activeEpisode.value = props.episode || 1
+    activeTranslator.value = props.translation || ''
+    if (val) {
+      await fetchEpisodeMeta(val)
+    }
+    await setupVideo()
+  }
+)
 
-onMounted(() => {
-  setupVideo()
+watch(
+  () => [props.season, props.episode, props.translation],
+  ([s, e, t]) => {
+    let changed = false
+    if (typeof s === 'number' && s > 0 && s !== activeSeason.value) {
+      activeSeason.value = s
+      changed = true
+    }
+    if (typeof e === 'number' && e > 0 && e !== activeEpisode.value) {
+      activeEpisode.value = e
+      changed = true
+    }
+    if (typeof t === 'string' && t !== activeTranslator.value) {
+      activeTranslator.value = t
+      changed = true
+    }
+    if (changed) {
+      setupVideo()
+    }
+  }
+)
+
+onMounted(async () => {
+  if (rawUrl.value) {
+    await fetchEpisodeMeta(rawUrl.value)
+  }
+  await setupVideo()
   showControlsTemporarily()
   const tg = window.Telegram?.WebApp
   tg?.expand?.()
