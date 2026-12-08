@@ -10,7 +10,7 @@
       @mousemove="showControlsTemporarily"
       @touchstart="showControlsTemporarily"
     >
-      <!-- Верхняя плавающая панель (название + кнопки Telegram WebApp) -->
+      <!-- Верхняя плавающая панель -->
       <div
         :class="[
           'absolute top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 transition-opacity duration-200',
@@ -26,7 +26,6 @@
         <div v-else></div>
 
         <div class="flex items-center gap-2">
-          <!-- Псевдо-фуллскрин для Telegram WebApp -->
           <button
             type="button"
             @click.stop="togglePseudoFullscreen"
@@ -41,7 +40,6 @@
             </svg>
           </button>
 
-          <!-- Открыть во внешнем браузере -->
           <button
             type="button"
             @click.stop="openInExternalBrowser"
@@ -63,7 +61,7 @@
         <div class="w-9 h-9 border-2 border-rose-500 border-t-transparent rounded-full animate-spin"></div>
       </div>
 
-      <!-- Сообщение об ошибке -->
+      <!-- Ошибка -->
       <div
         v-if="hasError"
         class="absolute inset-0 flex flex-col items-center justify-center gap-2 z-20 bg-zinc-950/90 text-zinc-400 text-xs px-4 text-center"
@@ -74,10 +72,10 @@
         </button>
       </div>
 
-      <!-- 1. Резервный Iframe (delivembd / kodik) -->
+      <!-- 1. Iframe -->
       <iframe
         v-if="resolvedUrl && isIframe"
-        :key="'iframe_' + streamKey"
+        :key="'iframe_' + rawUrl"
         :src="embedUrl"
         class="w-full h-full border-0 relative z-10"
         allow="autoplay *; fullscreen *; picture-in-picture *; encrypted-media *; gyroscope *; accelerometer *"
@@ -88,11 +86,10 @@
         @load="isLoading = false"
       ></iframe>
 
-      <!-- 2. Кастомный HTML5 / HLS плеер (.mp4 / .m3u8 / VK) -->
+      <!-- 2. HTML5 / HLS плеер -->
       <template v-else-if="resolvedUrl">
         <video
           ref="videoEl"
-          :key="'video_' + streamKey"
           class="w-full h-full object-contain relative z-10 bg-black"
           :poster="poster || undefined"
           playsinline
@@ -124,7 +121,7 @@
           </svg>
         </button>
 
-        <!-- Нижняя панель управления кастомного плеера -->
+        <!-- Нижняя панель управления -->
         <div
           :class="[
             'absolute left-0 right-0 bottom-0 z-20 px-3 pb-3 pt-8 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-200',
@@ -132,7 +129,6 @@
           ]"
           @click.stop
         >
-          <!-- Полоса прогресса -->
           <div class="py-2 cursor-pointer group" @click="seekByClick">
             <div class="relative h-1.5 bg-white/20 rounded-full overflow-visible">
               <div
@@ -148,7 +144,6 @@
             </div>
           </div>
 
-          <!-- Кнопки управления -->
           <div class="flex items-center justify-between gap-2 mt-1">
             <div class="flex items-center gap-1.5">
               <button
@@ -197,19 +192,18 @@
         </div>
       </template>
 
-      <!-- Заглушка при отсутствии URL -->
       <div v-else class="absolute inset-0 flex items-center justify-center text-zinc-500 text-xs">
         Видео недоступно
       </div>
     </div>
 
-    <!-- Панель выбора сезона, серии и озвучки -->
+    <!-- Выбор сезона, серии и озвучки -->
     <div
       v-if="showEpisodeBar"
-      class="flex flex-wrap items-center gap-2 px-1"
+      class="flex flex-wrap items-center gap-2 px-1 z-20"
       @click.stop
     >
-      <label v-if="seasonOptions.length" class="flex items-center gap-1.5 text-xs text-zinc-300">
+      <label class="flex items-center gap-1.5 text-xs text-zinc-300">
         <span class="text-zinc-400">Сезон</span>
         <select
           :value="activeSeason"
@@ -222,7 +216,7 @@
         </select>
       </label>
 
-      <label v-if="episodeOptions.length" class="flex items-center gap-1.5 text-xs text-zinc-300">
+      <label class="flex items-center gap-1.5 text-xs text-zinc-300">
         <span class="text-zinc-400">Серия</span>
         <select
           :value="activeEpisode"
@@ -279,6 +273,9 @@ const props = defineProps({
   season: { type: Number, default: 1 },
   episode: { type: Number, default: 1 },
   translation: { type: String, default: '' },
+  translations: { type: Array, default: () => [] },
+  seasonsCount: { type: Number, default: 0 },
+  episodesCount: { type: Number, default: 0 },
   isSeries: { type: Boolean, default: false }
 })
 
@@ -299,7 +296,7 @@ const activeEpisode = ref(props.episode || 1)
 const activeTranslator = ref(props.translation || '')
 
 const seasonsMap = ref({})
-const translatorOptions = ref([])
+const remoteTranslators = ref([])
 const metaIsSeries = ref(false)
 
 const isPlaying = ref(false)
@@ -316,35 +313,75 @@ let mediaRecoveries = 0
 
 const rawUrl = computed(() => (props.videoUrl || props.src || '').trim())
 
-const isDelivembdSource = computed(() => {
-  const l = rawUrl.value.toLowerCase()
-  return l.includes('delivembd') || l.includes('zona://') || l.includes('rezka://') || l.includes('zona.plus') || l.includes('rezka')
+const propSeasonsMap = computed(() => {
+  const sCount = Number(props.seasonsCount) || 0
+  const eCount = Number(props.episodesCount) || 0
+  if (sCount > 0) {
+    const map = {}
+    const perSeason = eCount > 0 ? Math.max(1, Math.ceil(eCount / sCount)) : 24
+    for (let s = 1; s <= sCount; s += 1) {
+      map[String(s)] = Array.from({ length: perSeason }, (_, i) => i + 1)
+    }
+    return map
+  }
+  if (eCount > 0) {
+    return { '1': Array.from({ length: eCount }, (_, i) => i + 1) }
+  }
+  return {}
 })
 
 const effectiveSeasonsMap = computed(() => {
-  const hasReal = seasonsMap.value && Object.keys(seasonsMap.value).length > 0
-  if (hasReal) return seasonsMap.value
-  if (props.isSeries || isDelivembdSource.value) return DEFAULT_SEASONS_MAP
+  if (seasonsMap.value && Object.keys(seasonsMap.value).length > 0) {
+    return seasonsMap.value
+  }
+  if (Object.keys(propSeasonsMap.value).length > 0) {
+    return propSeasonsMap.value
+  }
+  if (props.isSeries || metaIsSeries.value) {
+    return DEFAULT_SEASONS_MAP
+  }
   return {}
 })
 
 const seasonOptions = computed(() => {
   const keys = Object.keys(effectiveSeasonsMap.value || {})
-  return keys.map((k) => Number(k)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
+  const parsed = keys.map((k) => Number(k)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
+  if (parsed.length > 0) return parsed
+  return effectiveIsSeries.value ? [1, 2, 3] : []
 })
 
 const episodeOptions = computed(() => {
   const list = effectiveSeasonsMap.value?.[String(activeSeason.value)] || DEFAULT_EPISODES
-  return list.map((n) => Number(n)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
+  const parsed = list.map((n) => Number(n)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b)
+  if (parsed.length > 0) return parsed
+  return effectiveIsSeries.value ? DEFAULT_EPISODES : []
+})
+
+const translatorOptions = computed(() => {
+  if (remoteTranslators.value.length > 0) return remoteTranslators.value
+  const list = Array.isArray(props.translations) ? props.translations : []
+  const mapped = list
+    .map((t, idx) =>
+      typeof t === 'object' && t !== null
+        ? { id: String(t.id ?? t.name ?? idx), name: String(t.name ?? t.title ?? `Озвучка ${idx + 1}`) }
+        : { id: String(t), name: String(t) }
+    )
+    .filter((item) => item.name)
+  if (mapped.length > 0) return mapped
+  if (props.translation) return [{ id: props.translation, name: props.translation }]
+  return []
 })
 
 const effectiveIsSeries = computed(() =>
-  Boolean(props.isSeries || metaIsSeries.value || isDelivembdSource.value || seasonOptions.value.length > 0)
+  Boolean(
+    props.isSeries ||
+    metaIsSeries.value ||
+    Number(props.seasonsCount) > 0 ||
+    Number(props.episodesCount) > 1
+  )
 )
 
-const showEpisodeBar = computed(() =>
-  effectiveIsSeries.value && (seasonOptions.value.length > 0 || episodeOptions.value.length > 0 || translatorOptions.value.length > 0)
-)
+const showEpisodeBar = computed(() => effectiveIsSeries.value)
 
 const hasNextEpisode = computed(() => {
   const eps = episodeOptions.value
@@ -360,10 +397,6 @@ const hasNextEpisode = computed(() => {
 
 const progressPercent = computed(() =>
   duration.value ? Math.min(100, (currentTime.value / duration.value) * 100) : 0
-)
-
-const streamKey = computed(() =>
-  `${resolvedUrl.value}_s${activeSeason.value}_e${activeEpisode.value}_t${activeTranslator.value}`
 )
 
 const embedUrl = computed(() => {
@@ -602,20 +635,10 @@ function destroyHls() {
 
 async function fetchEpisodeMeta(source) {
   seasonsMap.value = {}
-  translatorOptions.value = []
+  remoteTranslators.value = []
   metaIsSeries.value = false
 
   if (!source) return
-  const lower = source.toLowerCase()
-  const isCandidate =
-    props.isSeries ||
-    lower.startsWith('zona://') ||
-    lower.startsWith('rezka://') ||
-    lower.includes('delivembd') ||
-    lower.includes('zona.plus') ||
-    lower.includes('rezka')
-
-  if (!isCandidate) return
 
   try {
     const res = await fetch(`${getApiBase()}/api/v1/movies/rezka-info?url=${encodeURIComponent(source)}`)
@@ -627,21 +650,16 @@ async function fetchEpisodeMeta(source) {
       seasonsMap.value = data.seasons
     }
 
-    const trList = Array.isArray(data.translators)
-      ? data.translators.map((t, idx) =>
-          typeof t === 'object' && t !== null
-            ? { id: String(t.id ?? idx), name: String(t.name ?? t.title ?? `Озвучка ${idx + 1}`) }
-            : { id: String(idx), name: String(t) }
-        )
-      : []
-
-    if (!trList.length && props.translation) {
-      trList.push({ id: props.translation, name: props.translation })
+    if (Array.isArray(data.translators) && data.translators.length > 0) {
+      remoteTranslators.value = data.translators.map((t, idx) =>
+        typeof t === 'object' && t !== null
+          ? { id: String(t.id ?? t.name ?? idx), name: String(t.name ?? t.title ?? `Озвучка ${idx + 1}`) }
+          : { id: String(t), name: String(t) }
+      )
     }
-    translatorOptions.value = trList
 
-    if (trList.length > 0 && !trList.some((item) => item.id === activeTranslator.value)) {
-      activeTranslator.value = trList[0].id
+    if (translatorOptions.value.length > 0 && !translatorOptions.value.some((item) => item.id === activeTranslator.value)) {
+      activeTranslator.value = translatorOptions.value[0].id
     }
 
     const sNums = seasonOptions.value
@@ -654,8 +672,55 @@ async function fetchEpisodeMeta(source) {
         activeEpisode.value = Number(eps[0])
       }
     }
-  } catch {
-    // Оставляем значения по умолчанию, если метаданные недоступны
+  } catch {}
+}
+
+async function attachMediaSource(url) {
+  await nextTick()
+  const video = videoEl.value
+  if (!video) return
+
+  if (isHlsUrl(url)) {
+    if (Hls.isSupported()) {
+      hls = new Hls({
+        enableWorker: true,
+        xhrSetup: (xhr, reqUrl) => {
+          const abs = toAbsoluteUrl(reqUrl)
+          if (abs !== reqUrl) {
+            xhr.open('GET', abs, true)
+          }
+        }
+      })
+      hls.loadSource(url)
+      hls.attachMedia(video)
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        console.error('HLS ERROR:', data.type, data.details, data)
+        if (!data.fatal) {
+          if (data.details === Hls.ErrorDetails.BUFFER_APPEND_ERROR && hls) {
+            hls.nextLevel = -1
+            hls.recoverMediaError()
+          }
+          return
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hls) {
+          hls.startLoad()
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hls && mediaRecoveries < 2) {
+          mediaRecoveries += 1
+          hls.nextLevel = -1
+          hls.recoverMediaError()
+        } else {
+          onError()
+        }
+      })
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = url
+      video.load()
+    } else {
+      onError()
+    }
+  } else {
+    video.src = url
+    video.load()
   }
 }
 
@@ -678,79 +743,36 @@ async function setupVideo() {
   if (isDirectExt(source)) {
     resolvedUrl.value = toAbsoluteUrl(source)
     isIframe.value = false
-  } else {
-    try {
-      const params = new URLSearchParams({ url: source })
-      if (effectiveIsSeries.value) {
-        params.set('season', String(activeSeason.value))
-        params.set('episode', String(activeEpisode.value))
-      }
-      if (activeTranslator.value) {
-        params.set('translator_id', String(activeTranslator.value))
-      }
-      const res = await fetch(`${getApiBase()}/api/v1/movies/stream?${params.toString()}`)
-      const data = await res.json()
-      if (!data.stream_url) {
-        resolvedUrl.value = ''
-        isLoading.value = false
-        hasError.value = true
-        return
-      }
-      resolvedUrl.value = toAbsoluteUrl(data.stream_url)
-      isIframe.value = data.type !== 'direct'
-    } catch {
-      resolvedUrl.value = toAbsoluteUrl(source)
-      isIframe.value = !isDirectExt(source)
-    }
+    await attachMediaSource(resolvedUrl.value)
+    return
   }
 
-  if (isIframe.value) return
-
-  await nextTick()
-  const video = videoEl.value
-  if (!video) return
-
-  if (isHlsUrl(resolvedUrl.value)) {
-    if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        xhrSetup: (xhr, url) => {
-          const abs = toAbsoluteUrl(url)
-          if (abs !== url) {
-            xhr.open('GET', abs, true)
-          }
-        }
-      })
-      hls.loadSource(resolvedUrl.value)
-      hls.attachMedia(video)
-      hls.on(Hls.Events.ERROR, (_, data) => {
-        console.error('HLS ERROR:', data.type, data.details, data)
-        if (!data.fatal) {
-          if (data.details === Hls.ErrorDetails.BUFFER_APPEND_ERROR && hls) {
-            hls.nextLevel = -1
-            hls.recoverMediaError()
-          }
-          return
-        }
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hls) {
-          hls.startLoad()
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hls && mediaRecoveries < 2) {
-          mediaRecoveries += 1
-          hls.nextLevel = -1
-          hls.recoverMediaError()
-        } else {
-          onError()
-        }
-      })
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = resolvedUrl.value
-      video.load()
-    } else {
-      onError()
+  try {
+    const params = new URLSearchParams({ url: source })
+    if (effectiveIsSeries.value) {
+      params.set('season', String(activeSeason.value))
+      params.set('episode', String(activeEpisode.value))
     }
-  } else {
-    video.src = resolvedUrl.value
-    video.load()
+    if (activeTranslator.value) {
+      params.set('translator_id', String(activeTranslator.value))
+    }
+    const res = await fetch(`${getApiBase()}/api/v1/movies/stream?${params.toString()}`)
+    const data = await res.json()
+    if (!data.stream_url) {
+      resolvedUrl.value = ''
+      isLoading.value = false
+      hasError.value = true
+      return
+    }
+    resolvedUrl.value = toAbsoluteUrl(data.stream_url)
+    isIframe.value = data.type !== 'direct'
+  } catch {
+    resolvedUrl.value = toAbsoluteUrl(source)
+    isIframe.value = !isDirectExt(source)
+  }
+
+  if (!isIframe.value && resolvedUrl.value) {
+    await attachMediaSource(resolvedUrl.value)
   }
 }
 
@@ -770,22 +792,9 @@ watch(
 watch(
   () => [props.season, props.episode, props.translation],
   ([s, e, t]) => {
-    let changed = false
-    if (typeof s === 'number' && s > 0 && s !== activeSeason.value) {
-      activeSeason.value = s
-      changed = true
-    }
-    if (typeof e === 'number' && e > 0 && e !== activeEpisode.value) {
-      activeEpisode.value = e
-      changed = true
-    }
-    if (typeof t === 'string' && t !== activeTranslator.value) {
-      activeTranslator.value = t
-      changed = true
-    }
-    if (changed) {
-      setupVideo()
-    }
+    if (typeof s === 'number' && s > 0) activeSeason.value = s
+    if (typeof e === 'number' && e > 0) activeEpisode.value = e
+    if (typeof t === 'string') activeTranslator.value = t
   }
 )
 

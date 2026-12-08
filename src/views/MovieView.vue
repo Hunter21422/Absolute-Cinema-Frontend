@@ -27,7 +27,15 @@
 
     <!-- Видеоплеер -->
     <div class="px-4">
-      <VideoPlayer :video-url="movie.video_url" />
+      <VideoPlayer
+        :video-url="movie.video_url"
+        :poster="movie.poster_url"
+        :title="movie.title"
+        :is-series="Boolean(movie.is_series)"
+        :seasons-count="movie.seasons_count || 0"
+        :episodes-count="movie.episodes_count || 0"
+        :translations="movie.translations || []"
+      />
     </div>
 
     <!-- Информация о тайтле -->
