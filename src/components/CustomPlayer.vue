@@ -210,7 +210,24 @@ const getApiBase = () => {
   return raw.replace(/\/api\/v1$/i, '');
 };
 
-const isDirectFileUrl = (url) => /\.(m3u8|mp4|webm|mov)(\?|$)/i.test(url);
+const toAbsoluteApiUrl = (url) => {
+  if (!url) return url;
+  const base = getApiBase();
+  if (url.startsWith('/') && base) {
+    return `${base}${url}`;
+  }
+  return url;
+};
+
+const isDirectFileUrl = (url) => {
+  let target = url;
+  try {
+    target = decodeURIComponent(url);
+  } catch {
+    // оставляем исходный url при некорректном encoding
+  }
+  return /\.(m3u8|mp4|webm|mov)(\?|$|&)/i.test(target) || /\.(m3u8|mp4|webm|mov)(\?|$|&)/i.test(url);
+};
 
 const destroyHls = () => {
   if (hls) {
@@ -232,7 +249,13 @@ const loadRezkaMetadata = async (cleanSrc) => {
   selectedSeason.value = 1;
   selectedEpisode.value = 1;
 
-  if (!cleanSrc.toLowerCase().startsWith('rezka://') && !cleanSrc.toLowerCase().includes('rezka')) {
+  const lower = cleanSrc.toLowerCase();
+  if (
+    !lower.startsWith('rezka://') &&
+    !lower.includes('rezka') &&
+    !lower.startsWith('zona://') &&
+    !lower.includes('zona.plus')
+  ) {
     return;
   }
 
@@ -277,7 +300,7 @@ const resolveAndInit = async (keepPosition = false) => {
   destroyHls();
 
   const lower = cleanSrc.toLowerCase();
-  if (lower.includes('delivembd') || lower.includes('kodik')) {
+  if (lower.includes('kodik')) {
     resolvedUrl.value = cleanSrc;
     streamType.value = 'iframe';
     isResolving.value = false;
@@ -296,10 +319,10 @@ const resolveAndInit = async (keepPosition = false) => {
     const res = await fetch(`${base}/api/v1/movies/stream?${params.toString()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    resolvedUrl.value = data.stream_url || cleanSrc;
+    resolvedUrl.value = toAbsoluteApiUrl(data.stream_url || cleanSrc);
     streamType.value = data.type === 'direct' ? 'direct' : 'iframe';
   } catch {
-    resolvedUrl.value = cleanSrc;
+    resolvedUrl.value = toAbsoluteApiUrl(cleanSrc);
     streamType.value = isDirectFileUrl(cleanSrc) ? 'direct' : 'iframe';
   } finally {
     isResolving.value = false;
@@ -315,14 +338,33 @@ const attachVideoSource = () => {
   const video = videoRef.value;
   if (!video || !resolvedUrl.value) return;
 
-  const isHlsStream = /\.m3u8(\?|$)/i.test(resolvedUrl.value);
+  let decodedUrl = resolvedUrl.value;
+  try {
+    decodedUrl = decodeURIComponent(resolvedUrl.value);
+  } catch {
+    // оставляем исходный url при некорректном encoding
+  }
+
+  const isHlsStream =
+    /\.m3u8(\?|$|&)/i.test(decodedUrl) || /\.m3u8(\?|$|&)/i.test(resolvedUrl.value);
+
   if (isHlsStream) {
     if (Hls.isSupported()) {
-      hls = new Hls({ enableWorker: true });
+      hls = new Hls({
+        enableWorker: true,
+        xhrSetup: (xhr, url) => {
+          const abs = toAbsoluteApiUrl(url);
+          if (abs !== url) {
+            xhr.open('GET', abs, true);
+          }
+        },
+      });
       hls.loadSource(resolvedUrl.value);
       hls.attachMedia(video);
       hls.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) onMediaError();
+        if (data.fatal) {
+          onMediaError();
+        }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = resolvedUrl.value;
